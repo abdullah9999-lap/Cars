@@ -212,6 +212,15 @@ async function reportPdf(data, env) {
 }
 
 function start() {
+  async function sanity(ref, date, km, types, skipId) {
+  const L = (await ref.collection('logs').get()).docs.map(x => ({id: x.id, ...x.data()})).filter(l => l.id !== skipId && l.date);
+  const prev = L.filter(l => l.date <= date && l.km).sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km)[0];
+  const next = L.filter(l => l.date > date && l.km).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (prev && km < prev.km) return `الممشى ${N(km)} أقل من سجل سابق (${prev.date}: ${N(prev.km)}).`;
+  if (next && km > next.km) return `الممشى ${N(km)} أعلى من سجل لاحق (${next.date}: ${N(next.km)}).`;
+  if (L.some(l => l.date === date && l.type === types.join(' + '))) return 'فيه سجل بنفس التاريخ والخدمة.';
+  return '';
+      }
   firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth(), db = firebase.firestore();
   let user, profile = {}, cars = [], cur = null, tab = 'home', unsub = null, pendingName = '', isAdmin = false, sub = 'over';
@@ -384,6 +393,8 @@ function start() {
         if (!sel.length) { d.querySelector('#er').textContent = 'اختر خدمة واحدة على الأقل'; return; }
         const f = d.querySelector('#lp').files[0], wf = d.querySelector('#wp') && d.querySelector('#wp').files[0], rm = d.querySelector('#rm');
         const up = {type: sel.join(' + '), types: sel, date: g('#ld'), km: +g('#lk') || 0, cost: +g('#lc') || 0, note: g('#ln')};
+        const w = await sanity(db.collection('cars').doc(c.id), up.date, up.km, sel, l.id);
+        if (w && !confirm(w + '\nتبي تحفظ؟')) return;
         if (f) up.photo = await shrink(f); else if (rm && rm.checked) up.photo = '';
         if (wf) up['warranty.photo'] = await shrink(wf);
         const ref = db.collection('cars').doc(c.id);
@@ -462,6 +473,8 @@ function start() {
         const sel = [...d.querySelectorAll('#tp input:checked')].map(x => x.value), ox = g('#lx').trim(); if (ox) sel.push(ox);
         if (!sel.length) { d.querySelector('#er').textContent = 'اختر خدمة واحدة على الأقل'; return; }
         const f = d.querySelector('#lp').files[0], km = +g('#lk') || 0, t = sel.join(' + '), ref = db.collection('cars').doc(c.id);
+        const w = await sanity(ref, g('#ld'), km, sel);
+        if (w && !confirm(w + '\nتبي تحفظ؟')) return;
         const wOn = d.querySelector('#lw').checked, wf = d.querySelector('#wp').files[0], wm = +g('#wm') || 0;
         const W = wOn && wm ? {part: g('#wn').trim() || t, months: wm, until: addMo(g('#ld'), wm), photo: wf ? await shrink(wf) : ''} : null;
         await ref.collection('logs').add({type: t, types: sel, date: g('#ld'), km, cost: +g('#lc') || 0, note: g('#ln'), photo: f ? await shrink(f) : '', by: profile.name, uid: user.uid, warranty: W, ts: Date.now()});
